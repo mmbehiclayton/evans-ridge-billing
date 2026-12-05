@@ -1,10 +1,13 @@
-<div class="receipt" style="border-top-color: <?= e($company['colour']) ?>">
+<?php $primary = brand('primary', '#061539'); $accent = brand('accent', '#cf9724'); ?>
+<div class="receipt">
   <?php if ($p['voided_at']): ?><div class="stamp">VOID</div><?php endif ?>
-  <?php if ($logo): ?><img class="logo" src="<?= e($logo) ?>" alt=""><?php endif ?>
-  <h2 style="color: <?= e($company['colour']) ?>"><?= e($company['name']) ?></h2>
+  <div class="band" style="background-color: <?= e($primary) ?>; border-bottom: 4px solid <?= e($accent) ?>">
+    <?php if ($logo): ?><img class="logo" src="<?= e($logo) ?>" alt="<?= e($company['name']) ?>">
+    <?php else: ?><h2><?= e($company['name']) ?></h2><?php endif ?>
+  </div>
   <p class="small"><?= e($company['address']) ?><br><?= e($company['phone']) ?> | <?= e($company['email']) ?>
     <?php if ($company['kra_pin']): ?><br>KRA PIN: <?= e($company['kra_pin']) ?><?php endif ?></p>
-  <h3>PAYMENT RECEIPT <?= e($p['receipt_no']) ?></h3>
+  <h3 style="color: <?= e($primary) ?>">PAYMENT RECEIPT <?= e($p['receipt_no']) ?></h3>
   <table>
     <tr><th>Received from</th><td><?= e($p['client_name']) ?></td></tr>
     <tr><th>For</th><td><?= e($p['unit_label']) ?></td></tr>

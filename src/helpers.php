@@ -47,6 +47,34 @@ function parse_money(string $input): int
     return $cents;
 }
 
+/** Whole percent paid, rounded down so 100 only ever means fully paid. */
+function percent_paid(int $paid, int $price): int
+{
+    return $price > 0 ? min(100, intdiv($paid * 100, $price)) : 0;
+}
+
+/** Path to the logo file, or '' when there is none. */
+function logo_path(): string
+{
+    foreach ([config()['company']['logo'] ?? '', ROOT . '/public/assets/logo.png'] as $file) {
+        if ($file !== '' && is_file($file)) return $file;
+    }
+    return '';
+}
+
+/** A brand colour from config.php, ignored if it is not a hex value. */
+function brand(string $key, string $default): string
+{
+    $v = config()['company'][$key] ?? '';
+    return preg_match('/^#[0-9a-fA-F]{6}$/', $v) ? $v : $default;
+}
+
+/** Cents as a plain number for pre-filling an input. */
+function plain_amount(?int $cents): string
+{
+    return $cents ? str_replace(['KES ', ','], '', money($cents)) : '';
+}
+
 function valid_date(string $d): string
 {
     $dt = DateTimeImmutable::createFromFormat('!Y-m-d', $d);

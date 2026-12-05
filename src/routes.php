@@ -113,12 +113,37 @@ try {
         exit;
     }
 
+    if ($path === '/balances') {
+        $list = rows("SELECT s.id, s.client_id, s.agreed_price_cents, c.full_name, c.phone, u.code,
+                        COALESCE(SUM(p.amount_cents), 0) AS paid, MAX(p.paid_on) AS last_paid
+                      FROM sales s
+                      JOIN clients c ON c.id = s.client_id
+                      JOIN units u ON u.id = s.unit_id
+                      LEFT JOIN payments p ON p.sale_id = s.id AND p.voided_at IS NULL
+                      WHERE s.status = 'active'
+                      GROUP BY s.id
+                      HAVING paid < s.agreed_price_cents
+                      ORDER BY s.agreed_price_cents - paid DESC");
+        view('balances', ['title' => 'Outstanding balances', 'list' => $list]);
+        exit;
+    }
+
+    if (preg_match('#^/units/(\d+)/price$#', $path, $m) && $method === 'POST') {
+        $unit = row('SELECT * FROM units WHERE id = ?', [(int) $m[1]]) ?? not_found();
+        $price = post('list_price') === '' ? null : parse_money(post('list_price'));
+        q('UPDATE units SET list_price_cents = ? WHERE id = ?', [$price, $unit['id']]);
+        audit('unit.price', $unit['code'] . ' ' . ($price ? money($price) : 'cleared'));
+        flash('List price saved for ' . $unit['code'] . '.');
+        redirect('/units');
+    }
+
     if ($path === '/units') {
         if ($method === 'POST') {
             $code = post('code', 40);
             if ($code === '') throw new UserError('Enter the house or unit code.');
             if (row('SELECT 1 FROM units WHERE code = ?', [$code])) throw new UserError('That unit code already exists.');
-            q('INSERT INTO units (code, description) VALUES (?,?)', [$code, post('description', 120)]);
+            $price = post('list_price') === '' ? null : parse_money(post('list_price'));
+            q('INSERT INTO units (code, description, list_price_cents) VALUES (?,?,?)', [$code, post('description', 120), $price]);
             audit('unit.added', $code);
             flash('Unit added.');
             redirect('/units');
@@ -134,12 +159,15 @@ try {
         $clientId = (int) post('client_id');
         $unitId = (int) post('unit_id');
         row('SELECT 1 FROM clients WHERE id = ?', [$clientId]) ?? not_found();
-        row('SELECT 1 FROM units WHERE id = ?', [$unitId]) ?? throw new UserError('Choose a unit.');
+        $unit = row('SELECT * FROM units WHERE id = ?', [$unitId]) ?? throw new UserError('Choose a unit.');
         if (row("SELECT 1 FROM sales WHERE unit_id = ? AND status = 'active'", [$unitId])) {
             throw new UserError('That unit is already on an active sale.');
         }
         q('INSERT INTO sales (client_id, unit_id, agreed_price_cents, agreement_date) VALUES (?,?,?,?)',
-            [$clientId, $unitId, parse_money(post('price')), valid_date(post('agreement_date'))]);
+            // A blank price means the unit's list price
+            [$clientId, $unitId,
+             post('price') === '' && $unit['list_price_cents'] ? (int) $unit['list_price_cents'] : parse_money(post('price')),
+             valid_date(post('agreement_date'))]);
         $saleId = (int) db()->lastInsertId();
         audit('sale.created', "sale $saleId");
         flash('Sale created.');
@@ -235,6 +263,7 @@ function local_back(string $path): string
     if (preg_match('#^/sales/(\d+)/cancel$#', $path, $m)) {
         return '/clients/' . (int) (Receipts::sale((int) $m[1])['client_id'] ?? 0);
     }
+    if (str_starts_with($path, '/units/')) return '/units';
     return in_array($path, ['/clients', '/units'], true) ? $path : '/';
 }
 

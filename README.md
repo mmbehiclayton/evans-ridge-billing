@@ -9,6 +9,9 @@ Installment payment receipts for Evans Ridge. Plain PHP 8.2+ and SQLite, built f
 - Receipt print, PDF and email; QR code verification
 - Void with reason (receipts are never edited or deleted)
 - Client statement, daily and monthly totals, audit log
+- Optional list price per unit, payment progress bars and an outstanding balances page
+- Evans Ridge brand colours (override with `primary` and `accent` in `config.php`)
+- Logo shown automatically when saved as `public/assets/logo.png`
 
 ## Run locally
     composer install

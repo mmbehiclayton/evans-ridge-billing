@@ -11,8 +11,10 @@ return [
         'phone'   => '+254 710 452 343',
         'email'   => 'info@evans-ridge.com',             // confirm the address
         'kra_pin' => '',
-        'logo'    => '',                                 // e.g. __DIR__ . '/public/assets/logo.png'
-        'colour'  => '#1f4d3a',
+        'logo'    => '',                                 // blank uses public/assets/logo.png if present
+        // Brand colours default to those on evans-ridge.com. Uncomment to override.
+        // 'primary' => '#061539',
+        // 'accent'  => '#cf9724',
         'receipt_note' => 'This is a payment receipt. It is not a tax invoice.',
     ],
 

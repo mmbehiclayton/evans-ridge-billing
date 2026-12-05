@@ -8,11 +8,19 @@ require dirname(__DIR__) . '/src/bootstrap.php';
 function ask(string $label, bool $hidden = false): string
 {
     echo $label . ': ';
-    $tty = $hidden && function_exists('shell_exec') && stream_isatty(STDIN);
-    if ($tty) shell_exec('stty -echo');
-    $v = trim((string) fgets(STDIN));
-    if ($tty) { shell_exec('stty echo'); echo "\n"; }
-    return $v;
+    if ($hidden && stream_isatty(STDIN) && function_exists('shell_exec')) {
+        if (PHP_OS_FAMILY === 'Windows') {
+            $v = shell_exec('powershell -NoProfile -Command "$p = Read-Host -AsSecureString; '
+                . '[Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($p))"');
+            return trim((string) $v);
+        }
+        shell_exec('stty -echo');
+        $v = trim((string) fgets(STDIN));
+        shell_exec('stty echo');
+        echo "\n";
+        return $v;
+    }
+    return trim((string) fgets(STDIN));
 }
 
 umask(0077);

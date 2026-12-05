@@ -3,7 +3,7 @@
   <?php foreach ($list as $p): ?>
   <tr class="<?= $p['voided_at'] ? 'void' : '' ?>">
     <td><a href="/receipts/<?= (int) $p['id'] ?>"><?= e($p['receipt_no']) ?></a></td>
-    <td><?= e($p['paid_on']) ?></td>
+    <td class="num"><?= e($p['paid_on']) ?></td>
     <td><?= e($p['client_name']) ?></td>
     <td><?= e(METHODS[$p['method']]) ?> <?= e($p['reference']) ?></td>
     <td class="num"><?= e(money((int) $p['amount_cents'])) ?></td>

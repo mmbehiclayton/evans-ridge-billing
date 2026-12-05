@@ -1,5 +1,6 @@
-.receipt { position: relative; background: #fff; border-top: 6px solid #1f4d3a; padding: 14px; max-width: 560px; margin: 0 auto; font-size: 12px; text-align: center; }
-.receipt h2 { margin: 4px 0; font-size: 18px; }
+.receipt { position: relative; background: #fff; padding: 14px; max-width: 560px; margin: 0 auto; font-size: 12px; text-align: center; }
+.receipt .band { padding: 12px; }
+.receipt .band h2 { margin: 0; font-size: 18px; color: #fff; }
 .receipt h3 { margin: 10px 0; font-size: 14px; }
 .receipt table { width: 100%; border-collapse: collapse; text-align: left; }
 .receipt th, .receipt td { padding: 4px 6px; border-bottom: 1px solid #ddd; vertical-align: top; text-align: left; }

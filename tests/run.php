@@ -59,6 +59,15 @@ check('paid in full', Receipts::paid(1) === 100000000);
 check('nothing more accepted', throws(fn() => $pay('1', 'MORE')));
 check('PDF renders', str_starts_with(receipt_pdf($get($b)), '%PDF'));
 
+check('percent paid rounds down', percent_paid(999, 1000) === 99 && percent_paid(1000, 1000) === 100);
+
+// An older database gains the new column and keeps its rows
+q('ALTER TABLE units DROP COLUMN list_price_cents');
+db(true);
+check('migration keeps data', row('SELECT code, list_price_cents FROM units WHERE id = 1') === ['code' => 'V1', 'list_price_cents' => null]);
+
+db(true);               // Windows cannot delete a database that is still open
+gc_collect_cycles();
 array_map('unlink', glob($tmp . '*'));
 echo $failed ? "$failed failed\n" : "All passed\n";
 exit($failed ? 1 : 0);

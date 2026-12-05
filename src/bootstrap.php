@@ -23,9 +23,12 @@ function config(): array
     return $c;
 }
 
-function db(): PDO
+function db(bool $close = false): ?PDO
 {
     static $pdo = null;
+    if ($close) {
+        return $pdo = null;
+    }
     if ($pdo === null) {
         $pdo = new PDO('sqlite:' . config()['db_path'], null, null, [
             PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
@@ -34,6 +37,16 @@ function db(): PDO
         $pdo->exec('PRAGMA foreign_keys = ON');
         $pdo->exec('PRAGMA busy_timeout = 5000');
         $pdo->exec('PRAGMA journal_mode = WAL');
+        migrate($pdo);
     }
     return $pdo;
+}
+
+/** Brings an existing database up to date without touching its data. */
+function migrate(PDO $pdo): void
+{
+    $columns = $pdo->query('PRAGMA table_info(units)')->fetchAll(PDO::FETCH_COLUMN, 1);
+    if ($columns && !in_array('list_price_cents', $columns, true)) {
+        $pdo->exec('ALTER TABLE units ADD COLUMN list_price_cents INTEGER CHECK (list_price_cents > 0)');
+    }
 }

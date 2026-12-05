@@ -18,8 +18,9 @@ function receipt_html(array $p): string
     $qr = (new QRCode(new QROptions(['outputInterface' => QRGdImagePNG::class, 'scale' => 4, 'outputBase64' => true])))
         ->render(verify_url($p));
     $logo = '';
-    if ($company['logo'] !== '' && is_file($company['logo'])) {
-        $logo = 'data:' . mime_content_type($company['logo']) . ';base64,' . base64_encode(file_get_contents($company['logo']));
+    $file = logo_path();
+    if ($file !== '') {
+        $logo = 'data:' . mime_content_type($file) . ';base64,' . base64_encode(file_get_contents($file));
     }
     ob_start();
     require ROOT . '/templates/receipt_body.php';
