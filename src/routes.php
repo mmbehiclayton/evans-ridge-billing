@@ -1,0 +1,258 @@
+<?php
+declare(strict_types=1);
+
+ini_set('display_errors', '0');
+header('X-Content-Type-Options: nosniff');
+header('X-Frame-Options: DENY');
+header('Referrer-Policy: no-referrer');
+header('X-Robots-Tag: noindex, nofollow');
+header("Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'");
+header('Cache-Control: no-store');
+
+$method = $_SERVER['REQUEST_METHOD'];
+
+// Public verification: no session, no login
+if (preg_match('#^/verify/([a-f0-9]{32})$#', $path, $m)) {
+    $p = row('SELECT * FROM payments WHERE verify_token = ?', [$m[1]]);
+    if (!$p) not_found();
+    view('verify', ['title' => 'Verify receipt', 'p' => $p]);
+    exit;
+}
+
+session_name('er_session');
+session_set_cookie_params(['httponly' => true, 'secure' => config()['force_https'], 'samesite' => 'Lax', 'path' => '/']);
+ini_set('session.use_strict_mode', '1');
+session_start();
+
+if (isset($_SESSION['seen']) && time() - $_SESSION['seen'] > 1800) {
+    $_SESSION = [];
+    session_regenerate_id(true);
+}
+$_SESSION['seen'] = time();
+
+if ($method === 'POST' && !hash_equals(csrf_token(), post('_csrf'))) {
+    http_response_code(400);
+    view('message', ['title' => 'Session expired', 'message' => 'Go back, reload the page and try again.']);
+    exit;
+}
+
+if ($path === '/login') {
+    $error = null;
+    if ($method === 'POST') {
+        $ip = $_SERVER['REMOTE_ADDR'] ?? '';
+        q('DELETE FROM login_attempts WHERE at < ?', [time() - 900]);
+        if ((int) q('SELECT COUNT(*) FROM login_attempts WHERE ip = ?', [$ip])->fetchColumn() >= 5) {
+            $error = 'Too many attempts. Try again in 15 minutes.';
+        } else {
+            $user = row('SELECT * FROM users WHERE email = ?', [post('email')]);
+            if ($user && password_verify((string) ($_POST['password'] ?? ''), $user['password_hash'])) {
+                session_regenerate_id(true);
+                unset($_SESSION['csrf']);
+                $_SESSION['user'] = ['id' => $user['id'], 'name' => $user['name'], 'email' => $user['email']];
+                q('DELETE FROM login_attempts WHERE ip = ?', [$ip]);
+                audit('login');
+                redirect('/');
+            }
+            q('INSERT INTO login_attempts (ip, at) VALUES (?,?)', [$ip, time()]);
+            $error = 'Wrong email or password.';
+        }
+    }
+    view('login', ['title' => 'Sign in', 'error' => $error]);
+    exit;
+}
+
+if (empty($_SESSION['user'])) redirect('/login');
+
+try {
+    if ($path === '/logout' && $method === 'POST') {
+        $_SESSION = [];
+        session_destroy();
+        redirect('/login');
+    }
+
+    if ($path === '/') {
+        $sum = fn(string $from) => (int) q('SELECT COALESCE(SUM(amount_cents),0) FROM payments WHERE voided_at IS NULL AND paid_on >= ?', [$from])->fetchColumn();
+        view('dashboard', [
+            'title' => 'Dashboard',
+            'today' => $sum(date('Y-m-d')),
+            'month' => $sum(date('Y-m-01')),
+            'recent' => rows('SELECT * FROM payments ORDER BY id DESC LIMIT 20'),
+        ]);
+        exit;
+    }
+
+    if ($path === '/clients') {
+        if ($method === 'POST') {
+            $id = save_client(null);
+            flash('Client added.');
+            redirect("/clients/$id");
+        }
+        $search = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
+        $like = '%' . $search . '%';
+        view('clients', ['title' => 'Clients', 'search' => $search,
+            'clients' => rows('SELECT * FROM clients WHERE full_name LIKE ? OR phone LIKE ? ORDER BY full_name LIMIT 200', [$like, $like])]);
+        exit;
+    }
+
+    if (preg_match('#^/clients/(\d+)$#', $path, $m)) {
+        $id = (int) $m[1];
+        $client = row('SELECT * FROM clients WHERE id = ?', [$id]) ?? not_found();
+        if ($method === 'POST') {
+            save_client($id);
+            flash('Client updated.');
+            redirect($path);
+        }
+        $sales = rows('SELECT s.*, u.code, u.description FROM sales s JOIN units u ON u.id = s.unit_id WHERE client_id = ? ORDER BY s.id', [$id]);
+        foreach ($sales as &$s) {
+            $s['paid'] = Receipts::paid((int) $s['id']);
+            $s['payments'] = rows('SELECT * FROM payments WHERE sale_id = ? ORDER BY id', [$s['id']]);
+        }
+        unset($s);
+        view('client', ['title' => $client['full_name'], 'client' => $client, 'sales' => $sales,
+            'units' => rows("SELECT * FROM units WHERE id NOT IN (SELECT unit_id FROM sales WHERE status = 'active') ORDER BY code")]);
+        exit;
+    }
+
+    if ($path === '/units') {
+        if ($method === 'POST') {
+            $code = post('code', 40);
+            if ($code === '') throw new UserError('Enter the house or unit code.');
+            if (row('SELECT 1 FROM units WHERE code = ?', [$code])) throw new UserError('That unit code already exists.');
+            q('INSERT INTO units (code, description) VALUES (?,?)', [$code, post('description', 120)]);
+            audit('unit.added', $code);
+            flash('Unit added.');
+            redirect('/units');
+        }
+        view('units', ['title' => 'Units', 'units' => rows(
+            "SELECT u.*, c.full_name AS buyer FROM units u
+             LEFT JOIN sales s ON s.unit_id = u.id AND s.status = 'active'
+             LEFT JOIN clients c ON c.id = s.client_id ORDER BY u.code")]);
+        exit;
+    }
+
+    if ($path === '/sales' && $method === 'POST') {
+        $clientId = (int) post('client_id');
+        $unitId = (int) post('unit_id');
+        row('SELECT 1 FROM clients WHERE id = ?', [$clientId]) ?? not_found();
+        row('SELECT 1 FROM units WHERE id = ?', [$unitId]) ?? throw new UserError('Choose a unit.');
+        if (row("SELECT 1 FROM sales WHERE unit_id = ? AND status = 'active'", [$unitId])) {
+            throw new UserError('That unit is already on an active sale.');
+        }
+        q('INSERT INTO sales (client_id, unit_id, agreed_price_cents, agreement_date) VALUES (?,?,?,?)',
+            [$clientId, $unitId, parse_money(post('price')), valid_date(post('agreement_date'))]);
+        $saleId = (int) db()->lastInsertId();
+        audit('sale.created', "sale $saleId");
+        flash('Sale created.');
+        redirect("/clients/$clientId");
+    }
+
+    // Only for correcting mistakes: allowed while there are no valid payments
+    if (preg_match('#^/sales/(\d+)/cancel$#', $path, $m) && $method === 'POST') {
+        $sale = Receipts::sale((int) $m[1]) ?? not_found();
+        if (Receipts::paid((int) $sale['id']) > 0) throw new UserError('This sale has payments. Void them first.');
+        q("UPDATE sales SET status = 'cancelled' WHERE id = ?", [$sale['id']]);
+        audit('sale.cancelled', "sale {$sale['id']}");
+        flash('Sale cancelled.');
+        redirect("/clients/{$sale['client_id']}");
+    }
+
+    if (preg_match('#^/sales/(\d+)/pay$#', $path, $m)) {
+        $sale = Receipts::sale((int) $m[1]) ?? not_found();
+        $form = ['amount' => post('amount'), 'method' => post('method'), 'reference' => post('reference', 60), 'paid_on' => post('paid_on') ?: date('Y-m-d')];
+        $preview = null;
+        $error = null;
+        if ($method === 'POST') {
+            try {
+                if (post('step') === 'confirm') {
+                    // One-time token stops a double click creating two receipts
+                    $nonce = post('nonce');
+                    if ($nonce === '' || !hash_equals($_SESSION['nonce'] ?? '', $nonce)) {
+                        throw new UserError('This payment was already submitted. Check the dashboard before trying again.');
+                    }
+                    $id = Receipts::issue((int) $sale['id'], $form['amount'], $form['method'], $form['reference'], $form['paid_on'], $_SESSION['user']['name']);
+                    unset($_SESSION['nonce']);
+                    flash('Receipt created.');
+                    redirect("/receipts/$id");
+                }
+                $preview = Receipts::check((int) $sale['id'], $form['amount'], $form['method'], $form['reference'], $form['paid_on']);
+                $_SESSION['nonce'] = bin2hex(random_bytes(16));
+            } catch (UserError $ex) {
+                $error = $ex->getMessage();
+            }
+        }
+        view('pay', ['title' => 'Record payment', 'sale' => $sale, 'form' => $form, 'preview' => $preview, 'error' => $error,
+            'balance' => (int) $sale['agreed_price_cents'] - Receipts::paid((int) $sale['id'])]);
+        exit;
+    }
+
+    if (preg_match('#^/receipts/(\d+)(?:/(pdf|email|void|etims))?$#', $path, $m)) {
+        $p = row('SELECT p.*, c.email AS client_email, s.client_id FROM payments p
+                  JOIN sales s ON s.id = p.sale_id JOIN clients c ON c.id = s.client_id WHERE p.id = ?', [(int) $m[1]]) ?? not_found();
+        $action = $m[2] ?? '';
+        if ($action === 'pdf') {
+            header('Content-Type: application/pdf');
+            header('Content-Disposition: attachment; filename="' . $p['receipt_no'] . '.pdf"');
+            echo receipt_pdf($p);
+            exit;
+        }
+        if ($action !== '') {
+            if ($method !== 'POST') redirect("/receipts/{$p['id']}");
+            if ($action === 'email') {
+                if ($p['voided_at']) throw new UserError('A voided receipt cannot be emailed.');
+                email_receipt($p, (string) $p['client_email']);
+                audit('receipt.emailed', $p['receipt_no']);
+                flash('Receipt emailed to ' . $p['client_email'] . '.');
+            } elseif ($action === 'void') {
+                Receipts::void((int) $p['id'], post('reason'));
+                flash('Receipt voided.');
+            } else {
+                q('UPDATE payments SET etims_no = ? WHERE id = ?', [post('etims_no', 60) ?: null, $p['id']]);
+                audit('receipt.etims', $p['receipt_no']);
+                flash('eTIMS number saved.');
+            }
+            redirect("/receipts/{$p['id']}");
+        }
+        view('receipt', ['title' => $p['receipt_no'], 'p' => $p]);
+        exit;
+    }
+
+    not_found();
+} catch (UserError $ex) {
+    flash($ex->getMessage(), 'error');
+    if ($method !== 'POST') redirect('/');
+    redirect(local_back($path));
+} catch (Throwable $ex) {
+    error_log((string) $ex);
+    http_response_code(500);
+    view('message', ['title' => 'Something went wrong', 'message' => 'The action was not completed. Check the error log.']);
+}
+
+/** Where to return after a rejected form (we send no Referer header). */
+function local_back(string $path): string
+{
+    if (preg_match('#^/(receipts|clients)/(\d+)#', $path, $m)) return "/$m[1]/$m[2]";
+    if ($path === '/sales') return '/clients/' . (int) post('client_id');
+    if (preg_match('#^/sales/(\d+)/cancel$#', $path, $m)) {
+        return '/clients/' . (int) (Receipts::sale((int) $m[1])['client_id'] ?? 0);
+    }
+    return in_array($path, ['/clients', '/units'], true) ? $path : '/';
+}
+
+function save_client(?int $id): int
+{
+    $name = post('full_name', 120);
+    $phone = post('phone', 30);
+    $email = post('email', 120);
+    if ($name === '' || $phone === '') throw new UserError('Name and phone are required.');
+    if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) throw new UserError('Enter a valid email address.');
+    $values = [$name, $phone, $email ?: null, post('id_or_pin', 30) ?: null];
+    if ($id === null) {
+        q('INSERT INTO clients (full_name, phone, email, id_or_pin, created_at) VALUES (?,?,?,?,?)', [...$values, date('Y-m-d H:i:s')]);
+        $id = (int) db()->lastInsertId();
+        audit('client.added', "client $id");
+    } else {
+        q('UPDATE clients SET full_name = ?, phone = ?, email = ?, id_or_pin = ? WHERE id = ?', [...$values, $id]);
+        audit('client.updated', "client $id");
+    }
+    return $id;
+}

@@ -1,1 +1,32 @@
 # evans-ridge-billing
+
+Installment payment receipts for Evans Ridge. Plain PHP 8.2+ and SQLite, built for cPanel.
+
+## Features
+- Single admin login
+- Clients, houses/units and sales at an agreed price
+- Payments with preview, sequential receipt numbers and balances
+- Receipt print, PDF and email; QR code verification
+- Void with reason (receipts are never edited or deleted)
+- Client statement, daily and monthly totals, audit log
+
+## Run locally
+    composer install
+    cp config.example.php config.php   # set base_url to http://localhost:8000, force_https to false
+    php bin/setup.php
+    php -S localhost:8000 -t public public/index.php
+
+## Test
+    php tests/run.php
+
+## Deploy
+See [DEPLOY.md](DEPLOY.md).
+
+## Notes
+- The receipt is not a KRA eTIMS tax invoice. Confirm the eTIMS requirement with the accountant.
+- A receipt shows figures as at issue. After voiding an earlier payment, the client statement
+  shows the corrected balance.
+
+## Not in version 1
+Payment schedules, penalties, extra staff roles, 2FA, client portal, data import,
+M-Pesa auto-capture, eTIMS integration.
