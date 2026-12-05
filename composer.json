@@ -5,14 +5,14 @@
   "license": "proprietary",
   "require": {
     "php": ">=8.2",
-    "ext-pdo_sqlite": "*",
-    "ext-sqlite3": "*",
-    "ext-mbstring": "*",
     "ext-dom": "*",
     "ext-gd": "*",
+    "ext-mbstring": "*",
+    "ext-pdo_sqlite": "*",
+    "ext-sqlite3": "*",
+    "chillerlan/php-qrcode": "^5.0",
     "dompdf/dompdf": "^3.1",
-    "phpmailer/phpmailer": "^6.9",
-    "chillerlan/php-qrcode": "^5.0"
+    "phpmailer/phpmailer": "~7.4"
   },
   "config": { "platform": { "php": "8.2.0" }, "sort-packages": true }
 }
