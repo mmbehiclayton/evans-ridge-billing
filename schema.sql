@@ -64,6 +64,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_payment_ref ON payments(method, reference)
   WHERE voided_at IS NULL AND reference IS NOT NULL;
 
 CREATE TRIGGER IF NOT EXISTS payments_no_delete BEFORE DELETE ON payments
+WHEN OLD.voided_at IS NULL
 BEGIN SELECT RAISE(ABORT, 'Receipts cannot be deleted'); END;
 
 CREATE TRIGGER IF NOT EXISTS payments_no_edit BEFORE UPDATE OF
