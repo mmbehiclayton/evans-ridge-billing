@@ -1,9 +1,8 @@
 <div class="head"><h1>Record a payment</h1></div>
-<p class="muted">Choose who is paying.</p>
-<form method="get" class="toolbar" role="search">
-  <input type="search" name="q" aria-label="Search" placeholder="Client name, phone or unit" value="<?= e($search) ?>" autofocus>
-  <button>Search</button>
-  <?php if ($search !== ''): ?><a href="/payments/new">Clear</a><?php endif ?>
+<form method="get" class="searchbar" role="search">
+  <input type="search" name="q" aria-label="Search clients" placeholder="Search by client name, phone or unit…" value="<?= e($search) ?>" autofocus>
+  <button class="gold">Search</button>
+  <?php if ($search !== ''): ?><a href="/payments/new" class="button ghost">Clear</a><?php endif ?>
 </form>
 <?php if (!$list): ?>
   <p class="empty"><?= $search !== '' ? 'Nobody with a balance matches that search.' : 'No one owes anything yet. Add a client and the house they are buying first.' ?>

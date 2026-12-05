@@ -2,6 +2,9 @@
 $crumbs = [['Clients', '/clients']];
 $active = array_filter($sales, fn($s) => $s['status'] === 'active');
 $open = !$active || isset($_GET['sell']) || old('unit_id') !== '';
+$totalPrice = array_sum(array_map(fn($s) => (int) $s['agreed_price_cents'], $active));
+$totalPaid  = array_sum(array_map(fn($s) => (int) $s['paid'],               $active));
+$totalBal   = $totalPrice - $totalPaid;
 ?>
 <div class="head">
   <div>
@@ -12,8 +15,24 @@ $open = !$active || isset($_GET['sell']) || old('unit_id') !== '';
   <div class="actions noprint">
     <a class="button ghost" href="/clients/<?= (int) $client['id'] ?>/edit">Edit details</a>
     <?php if ($sales): ?><button type="button" class="ghost" data-print>Print statement</button><?php endif ?>
+    <?php if (!$sales): ?>
+    <form method="post" action="/clients/<?= (int) $client['id'] ?>/delete"
+          data-confirm="Delete <?= e($client['full_name']) ?>? This cannot be undone.">
+      <?= csrf_field() ?>
+      <button class="ghost danger small">Delete client</button>
+    </form>
+    <?php endif ?>
   </div>
 </div>
+
+<?php if (count($active) > 1): ?>
+<dl class="figures" style="margin-bottom:20px">
+  <div><dt>Total purchase price</dt><dd><?= e(money($totalPrice)) ?></dd></div>
+  <div><dt>Total collected</dt><dd><?= e(money($totalPaid)) ?></dd></div>
+  <div><dt>Total outstanding</dt><dd><?= e(money($totalBal)) ?></dd></div>
+  <div><dt>Units</dt><dd><?= count($active) ?></dd></div>
+</dl>
+<?php endif ?>
 
 <?php foreach ($sales as $s):
   $price = (int) $s['agreed_price_cents']; $balance = $price - $s['paid'];

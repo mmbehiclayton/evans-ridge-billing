@@ -124,6 +124,8 @@ function icon(string $name): string
         'clients' => '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 15-5 16 0"/>',
         'units' => '<path d="M4 21V9l8-6 8 6v12"/><path d="M10 21v-6h4v6"/>',
         'balances' => '<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>',
+        'audit'     => '<path d="M9 12h6M9 16h4M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M9 8h6"/>',
+        'occupancy' => '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
     ];
     return '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' . $paths[$name] . '</svg>';
 }
@@ -143,10 +145,18 @@ function payment_bar(array $amounts, int $price): string
         . percent_paid($paid, $price) . '% paid in ' . count($amounts) . ' installments">' . $rects . '</svg>';
 }
 
+/** CSS class hint for an audit action string. */
+function audit_class(string $action): string
+{
+    if (str_contains($action, 'void') || str_contains($action, 'cancel')) return 'audit-bad';
+    if (str_contains($action, 'login') || str_contains($action, 'password') || str_contains($action, 'backup')) return 'audit-warn';
+    return 'audit-ok';
+}
+
 /** Path to the logo file, or '' when there is none. */
 function logo_path(): string
 {
-    foreach ([config()['company']['logo'] ?? '', ROOT . '/public/assets/logo.png'] as $file) {
+    foreach ([config()['company']['logo'] ?? '', ROOT . '/public/assets/logo.png', ROOT . '/public/assets/Evans-Ridge-Real-Estate-Logo.png'] as $file) {
         if ($file !== '' && is_file($file)) return $file;
     }
     return '';

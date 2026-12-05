@@ -37,6 +37,37 @@ on('[data-fill]', 'click', function (button) {
   update(form);
 });
 
+// Mobile nav drawer
+(function () {
+  var toggle = document.getElementById('nav-toggle');
+  var overlay = document.getElementById('nav-overlay');
+  var sidebar = document.getElementById('sidebar');
+  if (!toggle) return;
+
+  function open() {
+    document.body.classList.add('nav-open');
+    toggle.setAttribute('aria-expanded', 'true');
+    if (overlay) overlay.removeAttribute('aria-hidden');
+    sidebar.removeAttribute('aria-hidden');
+  }
+  function close() {
+    document.body.classList.remove('nav-open');
+    toggle.setAttribute('aria-expanded', 'false');
+    if (overlay) overlay.setAttribute('aria-hidden', 'true');
+  }
+
+  toggle.addEventListener('click', function () {
+    document.body.classList.contains('nav-open') ? close() : open();
+  });
+  if (overlay) overlay.addEventListener('click', close);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
+
+  // Close on nav link click so drawer slides away before navigation
+  if (sidebar) sidebar.querySelectorAll('nav a').forEach(function (a) {
+    a.addEventListener('click', close);
+  });
+})();
+
 // Pre-fill the purchase price from the chosen unit, keeping anything typed by hand
 on('select[data-prices]', 'change', function (select) {
   var price = select.form.elements.price;

@@ -23,7 +23,8 @@ CREATE TABLE IF NOT EXISTS units (
   id INTEGER PRIMARY KEY,
   code TEXT NOT NULL UNIQUE COLLATE NOCASE,
   description TEXT,
-  list_price_cents INTEGER CHECK (list_price_cents > 0)
+  list_price_cents INTEGER CHECK (list_price_cents > 0),
+  tag TEXT CHECK (tag IN ('not_available','show','club'))
 );
 
 CREATE TABLE IF NOT EXISTS sales (

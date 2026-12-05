@@ -128,8 +128,10 @@ try {
             'title' => 'Dashboard',
             'today' => $sum(date('Y-m-d')),
             'month' => $sum(date('Y-m-01')),
+            'year'  => $sum(date('Y-01-01')),
             'outstanding' => array_sum(array_map(fn($s) => $s['agreed_price_cents'] - $s['paid'], open_sales())),
             'free' => (int) q("SELECT COUNT(*) FROM units WHERE id NOT IN (SELECT unit_id FROM sales WHERE status = 'active')")->fetchColumn(),
+            'receipts_month' => (int) q('SELECT COUNT(*) FROM payments WHERE voided_at IS NULL AND paid_on >= ?', [date('Y-m-01')])->fetchColumn(),
             'steps' => ['units' => $count('units'), 'clients' => $count('clients'), 'sales' => $count('sales'), 'payments' => $count('payments')],
             'recent' => rows('SELECT * FROM payments ORDER BY id DESC LIMIT 8'),
         ]);
@@ -142,12 +144,29 @@ try {
         exit;
     }
 
-    if ($path === '/receipts') {
+    if ($path === '/receipts' || $path === '/receipts/export') {
         $status = in_array($_GET['status'] ?? '', ['valid', 'void'], true) ? $_GET['status'] : '';
-        $where = '(receipt_no LIKE ? OR client_name LIKE ? OR reference LIKE ? OR unit_label LIKE ?)';
+        $month  = preg_match('/^\d{4}-\d{2}$/', $_GET['month'] ?? '') ? $_GET['month'] : '';
+        $where  = '(receipt_no LIKE ? OR client_name LIKE ? OR reference LIKE ? OR unit_label LIKE ?)';
+        $params = [$like, $like, $like, $like];
         if ($status !== '') $where .= $status === 'void' ? ' AND voided_at IS NOT NULL' : ' AND voided_at IS NULL';
-        view('receipts', ['title' => 'Receipts', 'search' => $search, 'status' => $status,
-            'list' => rows("SELECT * FROM payments WHERE $where ORDER BY id DESC LIMIT 200", [$like, $like, $like, $like])]);
+        if ($month  !== '') { $where .= ' AND paid_on LIKE ?'; $params[] = $month . '%'; }
+        $list = rows("SELECT * FROM payments WHERE $where ORDER BY id DESC LIMIT 2000", $params);
+        if ($path === '/receipts/export') {
+            header('Content-Type: text/csv; charset=utf-8');
+            header('Content-Disposition: attachment; filename="receipts-' . date('Y-m-d') . '.csv"');
+            $out = fopen('php://output', 'w');
+            fputcsv($out, ['Receipt', 'Date', 'Client', 'Unit', 'Method', 'Reference', 'Amount (KES)', 'Status']);
+            foreach ($list as $p) {
+                fputcsv($out, [$p['receipt_no'], $p['paid_on'], $p['client_name'], $p['unit_label'],
+                    METHODS[$p['method']], $p['reference'] ?? '', number_format($p['amount_cents'] / 100, 2),
+                    $p['voided_at'] ? 'Void' : 'Valid']);
+            }
+            fclose($out);
+            exit;
+        }
+        view('receipts', ['title' => 'Receipts', 'search' => $search, 'status' => $status, 'month' => $month,
+            'list' => array_slice($list, 0, 200)]);
         exit;
     }
 
@@ -177,6 +196,16 @@ try {
         exit;
     }
 
+    if (preg_match('#^/clients/(\d+)/delete$#', $path, $m) && $method === 'POST') {
+        $client = row('SELECT * FROM clients WHERE id = ?', [(int) $m[1]]) ?? not_found();
+        $saleCount = (int) q('SELECT COUNT(*) FROM sales WHERE client_id = ?', [$client['id']])->fetchColumn();
+        if ($saleCount > 0) throw new UserError($client['full_name'] . ' has sale records and cannot be deleted. Cancel all their sales first.');
+        q('DELETE FROM clients WHERE id = ?', [$client['id']]);
+        audit('client.deleted', "client {$client['id']} {$client['full_name']}");
+        flash($client['full_name'] . ' has been deleted.');
+        redirect('/clients');
+    }
+
     if (preg_match('#^/clients/(\d+)$#', $path, $m)) {
         $id = (int) $m[1];
         $client = row('SELECT * FROM clients WHERE id = ?', [$id]) ?? not_found();
@@ -196,9 +225,62 @@ try {
         exit;
     }
 
-    if ($path === '/balances') {
-        view('balances', ['title' => 'Balances', 'list' => open_sales()]);
+    if ($path === '/occupancy') {
+        $units = rows("
+            SELECT u.code, u.description, u.list_price_cents, u.tag,
+                   s.id AS sale_id, s.client_id, s.agreed_price_cents,
+                   c.full_name AS buyer,
+                   COALESCE(paid.total,0) AS paid_cents,
+                   CASE WHEN u.tag IN ('show','club','not_available') THEN u.tag
+                        WHEN s.id IS NULL THEN 'available'
+                        WHEN COALESCE(paid.total,0) > 0 THEN 'sold'
+                        ELSE 'reserved' END AS occ_status
+            FROM units u
+            LEFT JOIN sales s ON s.unit_id = u.id AND s.status = 'active'
+            LEFT JOIN clients c ON c.id = s.client_id
+            LEFT JOIN (SELECT sale_id, SUM(amount_cents) AS total FROM payments
+                       WHERE voided_at IS NULL GROUP BY sale_id) paid ON paid.sale_id = s.id
+            ORDER BY u.code");
+        view('occupancy', ['title' => 'Occupancy map', 'units' => $units]);
         exit;
+    }
+
+    if ($path === '/audit') {
+        view('audit', ['title' => 'Audit log',
+            'entries' => rows('SELECT * FROM audit_log ORDER BY id DESC LIMIT 500')]);
+        exit;
+    }
+
+    if ($path === '/balances') {
+        view('balances', ['title' => 'Balances', 'search' => $search, 'list' => open_sales($search)]);
+        exit;
+    }
+
+    if (preg_match('#^/units/(\d+)/edit$#', $path, $m)) {
+        $unit = row('SELECT * FROM units WHERE id = ?', [(int) $m[1]]) ?? not_found();
+        if ($method === 'POST') {
+            $code = post('code', 40);
+            if ($code === '') throw new UserError('Enter the unit code.');
+            if (row('SELECT 1 FROM units WHERE code = ? AND id != ?', [$code, $unit['id']])) throw new UserError('That unit code is already used by another unit.');
+            $price = post('list_price') === '' ? null : parse_money(post('list_price'));
+            q('UPDATE units SET code = ?, description = ?, list_price_cents = ? WHERE id = ?',
+                [$code, post('description', 120), $price, $unit['id']]);
+            audit('unit.updated', $unit['code'] . ($code !== $unit['code'] ? ' → ' . $code : ''));
+            flash('Unit ' . $code . ' updated.');
+            redirect('/units');
+        }
+        view('unit_form', ['title' => 'Edit unit', 'unit' => $unit]);
+        exit;
+    }
+
+    if (preg_match('#^/units/(\d+)/delete$#', $path, $m) && $method === 'POST') {
+        $unit = row('SELECT * FROM units WHERE id = ?', [(int) $m[1]]) ?? not_found();
+        $saleCount = (int) q('SELECT COUNT(*) FROM sales WHERE unit_id = ?', [$unit['id']])->fetchColumn();
+        if ($saleCount > 0) throw new UserError($unit['code'] . ' has sale records and cannot be deleted.');
+        q('DELETE FROM units WHERE id = ?', [$unit['id']]);
+        audit('unit.deleted', $unit['code']);
+        flash($unit['code'] . ' deleted.');
+        redirect('/units');
     }
 
     if (preg_match('#^/units/(\d+)/price$#', $path, $m) && $method === 'POST') {
@@ -207,6 +289,16 @@ try {
         q('UPDATE units SET list_price_cents = ? WHERE id = ?', [$price, $unit['id']]);
         audit('unit.price', $unit['code'] . ' ' . ($price ? money($price) : 'cleared'));
         flash('List price saved for ' . $unit['code'] . '.');
+        redirect('/units');
+    }
+
+    if (preg_match('#^/units/(\d+)/tag$#', $path, $m) && $method === 'POST') {
+        $unit = row('SELECT * FROM units WHERE id = ?', [(int) $m[1]]) ?? not_found();
+        $allowed = ['', 'not_available', 'show', 'club'];
+        $tag = in_array(post('tag'), $allowed, true) ? post('tag') : '';
+        q('UPDATE units SET tag = ? WHERE id = ?', [$tag !== '' ? $tag : null, $unit['id']]);
+        audit('unit.tag', $unit['code'] . ' tag=' . ($tag ?: 'none'));
+        flash('Label updated for ' . $unit['code'] . '.');
         redirect('/units');
     }
 
@@ -223,7 +315,9 @@ try {
             redirect($from ? "/clients/$from?sell=1" : '/units');
         }
         view('units', ['title' => 'Units', 'forClient' => (int) ($_GET['client'] ?? 0), 'units' => rows(
-            "SELECT u.*, c.full_name AS buyer FROM units u
+            "SELECT u.*, c.full_name AS buyer,
+                    (SELECT COUNT(*) FROM sales WHERE unit_id = u.id) AS sale_count
+             FROM units u
              LEFT JOIN sales s ON s.unit_id = u.id AND s.status = 'active'
              LEFT JOIN clients c ON c.id = s.client_id ORDER BY u.code")]);
         exit;
@@ -341,6 +435,7 @@ function local_back(string $path): string
     if (preg_match('#^/sales/(\d+)/cancel$#', $path, $m)) {
         return '/clients/' . (int) (Receipts::sale((int) $m[1])['client_id'] ?? 0);
     }
+    if (preg_match('#^/units/(\d+)/edit$#', $path, $m)) return "/units/{$m[1]}/edit";
     if (str_starts_with($path, '/units/')) return '/units';
     if (str_starts_with($path, '/account')) return '/account';
     if ($path === '/clients' && $_SERVER['REQUEST_METHOD'] === 'POST') return '/clients/new';

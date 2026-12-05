@@ -49,4 +49,7 @@ function migrate(PDO $pdo): void
     if ($columns && !in_array('list_price_cents', $columns, true)) {
         $pdo->exec('ALTER TABLE units ADD COLUMN list_price_cents INTEGER CHECK (list_price_cents > 0)');
     }
+    if ($columns && !in_array('tag', $columns, true)) {
+        $pdo->exec("ALTER TABLE units ADD COLUMN tag TEXT CHECK (tag IN ('not_available','show','club'))");
+    }
 }

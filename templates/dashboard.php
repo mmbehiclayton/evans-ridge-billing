@@ -17,6 +17,8 @@
 <dl class="figures">
   <div><dt>Received today</dt><dd><?= e(money($today)) ?></dd></div>
   <div><dt>Received this month</dt><dd><?= e(money($month)) ?></dd></div>
+  <div><dt>Received this year</dt><dd><?= e(money($year)) ?></dd></div>
+  <div><dt><a href="/receipts?month=<?= date('Y-m') ?>">Receipts this month</a></dt><dd><?= (int) $receipts_month ?></dd></div>
   <div><dt><a href="/balances">Still owed</a></dt><dd><?= e(money($outstanding)) ?></dd></div>
   <div><dt><a href="/units">Houses available</a></dt><dd><?= (int) $free ?></dd></div>
 </dl>

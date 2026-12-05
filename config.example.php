@@ -6,7 +6,7 @@ return [
     'db_path'     => __DIR__ . '/storage/app.sqlite',
 
     'company' => [
-        'name'    => 'Evans Ridge Real Estate',          // confirm the legal name
+        'name'    => 'Evans Ridge Limited',
         'address' => 'Naivasha, Nakuru County, Kenya',
         'phone'   => '+254 710 452 343',
         'email'   => 'info@evans-ridge.com',             // confirm the address
@@ -25,6 +25,6 @@ return [
         'username'   => '',
         'password'   => '',
         'from_email' => 'receipts@evans-ridge.com',
-        'from_name'  => 'Evans Ridge Real Estate',
+        'from_name'  => 'Evans Ridge Limited',
     ],
 ];
