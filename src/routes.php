@@ -383,6 +383,15 @@ try {
         exit;
     }
 
+    if (preg_match('#^\/receipts\/(\d+)\/delete$#', $path, $m) && $method === 'POST') {
+        $p = row('SELECT * FROM payments WHERE id = ?', [(int) $m[1]]) ?? not_found();
+        if (!$p['voided_at']) throw new UserError('Only voided receipts can be deleted.');
+        q('DELETE FROM payments WHERE id = ?', [$p['id']]);
+        audit('receipt.deleted', $p['receipt_no']);
+        flash($p['receipt_no'] . ' deleted.');
+        redirect('/receipts');
+    }
+
     if (preg_match('#^/receipts/(\d+)(?:/(pdf|email|void|etims))?$#', $path, $m)) {
         $p = row('SELECT p.*, c.email AS client_email, c.phone AS client_phone, s.client_id FROM payments p
                   JOIN sales s ON s.id = p.sale_id JOIN clients c ON c.id = s.client_id WHERE p.id = ?', [(int) $m[1]]) ?? not_found();
