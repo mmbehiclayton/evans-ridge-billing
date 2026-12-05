@@ -32,7 +32,7 @@ $_SESSION['seen'] = time();
 
 if ($method === 'POST' && !hash_equals(csrf_token(), post('_csrf'))) {
     http_response_code(400);
-    view('message', ['title' => 'Session expired', 'message' => 'Go back, reload the page and try again.']);
+    view('message', ['title' => 'This page expired', 'message' => 'Open the page again, then repeat the action. Nothing was saved.']);
     exit;
 }
 
@@ -70,27 +70,62 @@ try {
         redirect('/login');
     }
 
+    $search = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
+    $like = '%' . $search . '%';
+
     if ($path === '/') {
         $sum = fn(string $from) => (int) q('SELECT COALESCE(SUM(amount_cents),0) FROM payments WHERE voided_at IS NULL AND paid_on >= ?', [$from])->fetchColumn();
+        $count = fn(string $table) => (int) q("SELECT COUNT(*) FROM $table")->fetchColumn();
         view('dashboard', [
             'title' => 'Dashboard',
             'today' => $sum(date('Y-m-d')),
             'month' => $sum(date('Y-m-01')),
-            'recent' => rows('SELECT * FROM payments ORDER BY id DESC LIMIT 20'),
+            'outstanding' => array_sum(array_map(fn($s) => $s['agreed_price_cents'] - $s['paid'], open_sales())),
+            'free' => (int) q("SELECT COUNT(*) FROM units WHERE id NOT IN (SELECT unit_id FROM sales WHERE status = 'active')")->fetchColumn(),
+            'steps' => ['units' => $count('units'), 'clients' => $count('clients'), 'sales' => $count('sales'), 'payments' => $count('payments')],
+            'recent' => rows('SELECT * FROM payments ORDER BY id DESC LIMIT 8'),
         ]);
+        exit;
+    }
+
+    // Start a payment from anywhere: pick who is paying
+    if ($path === '/payments/new') {
+        view('pay_pick', ['title' => 'Record a payment', 'search' => $search, 'list' => open_sales($search)]);
+        exit;
+    }
+
+    if ($path === '/receipts') {
+        $status = in_array($_GET['status'] ?? '', ['valid', 'void'], true) ? $_GET['status'] : '';
+        $where = '(receipt_no LIKE ? OR client_name LIKE ? OR reference LIKE ? OR unit_label LIKE ?)';
+        if ($status !== '') $where .= $status === 'void' ? ' AND voided_at IS NOT NULL' : ' AND voided_at IS NULL';
+        view('receipts', ['title' => 'Receipts', 'search' => $search, 'status' => $status,
+            'list' => rows("SELECT * FROM payments WHERE $where ORDER BY id DESC LIMIT 200", [$like, $like, $like, $like])]);
         exit;
     }
 
     if ($path === '/clients') {
         if ($method === 'POST') {
             $id = save_client(null);
-            flash('Client added.');
+            flash('Client added. Next, add the house they are buying.');
             redirect("/clients/$id");
         }
-        $search = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
-        $like = '%' . $search . '%';
-        view('clients', ['title' => 'Clients', 'search' => $search,
-            'clients' => rows('SELECT * FROM clients WHERE full_name LIKE ? OR phone LIKE ? ORDER BY full_name LIMIT 200', [$like, $like])]);
+        view('clients', ['title' => 'Clients', 'search' => $search, 'clients' => rows(
+            "SELECT c.*, COUNT(s.id) AS sales,
+                    COALESCE(SUM(s.agreed_price_cents - (SELECT COALESCE(SUM(amount_cents),0) FROM payments p WHERE p.sale_id = s.id AND p.voided_at IS NULL)),0) AS balance
+             FROM clients c LEFT JOIN sales s ON s.client_id = c.id AND s.status = 'active'
+             WHERE c.full_name LIKE ? OR c.phone LIKE ?
+             GROUP BY c.id ORDER BY c.full_name LIMIT 200", [$like, $like])]);
+        exit;
+    }
+
+    if ($path === '/clients/new') {
+        view('client_form', ['title' => 'Add client', 'client' => null]);
+        exit;
+    }
+
+    if (preg_match('#^/clients/(\d+)/edit$#', $path, $m)) {
+        $client = row('SELECT * FROM clients WHERE id = ?', [(int) $m[1]]) ?? not_found();
+        view('client_form', ['title' => 'Edit client', 'client' => $client]);
         exit;
     }
 
@@ -114,17 +149,7 @@ try {
     }
 
     if ($path === '/balances') {
-        $list = rows("SELECT s.id, s.client_id, s.agreed_price_cents, c.full_name, c.phone, u.code,
-                        COALESCE(SUM(p.amount_cents), 0) AS paid, MAX(p.paid_on) AS last_paid
-                      FROM sales s
-                      JOIN clients c ON c.id = s.client_id
-                      JOIN units u ON u.id = s.unit_id
-                      LEFT JOIN payments p ON p.sale_id = s.id AND p.voided_at IS NULL
-                      WHERE s.status = 'active'
-                      GROUP BY s.id
-                      HAVING paid < s.agreed_price_cents
-                      ORDER BY s.agreed_price_cents - paid DESC");
-        view('balances', ['title' => 'Outstanding balances', 'list' => $list]);
+        view('balances', ['title' => 'Balances', 'list' => open_sales()]);
         exit;
     }
 
@@ -146,9 +171,10 @@ try {
             q('INSERT INTO units (code, description, list_price_cents) VALUES (?,?,?)', [$code, post('description', 120), $price]);
             audit('unit.added', $code);
             flash('Unit added.');
-            redirect('/units');
+            $from = (int) post('client_id');   // came here from a client who needs a unit
+            redirect($from ? "/clients/$from?sell=1" : '/units');
         }
-        view('units', ['title' => 'Units', 'units' => rows(
+        view('units', ['title' => 'Units', 'forClient' => (int) ($_GET['client'] ?? 0), 'units' => rows(
             "SELECT u.*, c.full_name AS buyer FROM units u
              LEFT JOIN sales s ON s.unit_id = u.id AND s.status = 'active'
              LEFT JOIN clients c ON c.id = s.client_id ORDER BY u.code")]);
@@ -170,7 +196,7 @@ try {
              valid_date(post('agreement_date'))]);
         $saleId = (int) db()->lastInsertId();
         audit('sale.created', "sale $saleId");
-        flash('Sale created.');
+        flash('Sale created. You can now record the first payment.');
         redirect("/clients/$clientId");
     }
 
@@ -202,8 +228,10 @@ try {
                     flash('Receipt created.');
                     redirect("/receipts/$id");
                 }
-                $preview = Receipts::check((int) $sale['id'], $form['amount'], $form['method'], $form['reference'], $form['paid_on']);
-                $_SESSION['nonce'] = bin2hex(random_bytes(16));
+                if (post('step') !== 'edit') {
+                    $preview = Receipts::check((int) $sale['id'], $form['amount'], $form['method'], $form['reference'], $form['paid_on']);
+                    $_SESSION['nonce'] = bin2hex(random_bytes(16));
+                }
             } catch (UserError $ex) {
                 $error = $ex->getMessage();
             }
@@ -214,7 +242,7 @@ try {
     }
 
     if (preg_match('#^/receipts/(\d+)(?:/(pdf|email|void|etims))?$#', $path, $m)) {
-        $p = row('SELECT p.*, c.email AS client_email, s.client_id FROM payments p
+        $p = row('SELECT p.*, c.email AS client_email, c.phone AS client_phone, s.client_id FROM payments p
                   JOIN sales s ON s.id = p.sale_id JOIN clients c ON c.id = s.client_id WHERE p.id = ?', [(int) $m[1]]) ?? not_found();
         $action = $m[2] ?? '';
         if ($action === 'pdf') {
@@ -247,6 +275,7 @@ try {
     not_found();
 } catch (UserError $ex) {
     flash($ex->getMessage(), 'error');
+    if ($method === 'POST') $_SESSION['old'] = array_filter(array_diff_key($_POST, ['_csrf' => 1]), 'is_string');
     if ($method !== 'POST') redirect('/');
     redirect(local_back($path));
 } catch (Throwable $ex) {
@@ -258,12 +287,14 @@ try {
 /** Where to return after a rejected form (we send no Referer header). */
 function local_back(string $path): string
 {
+    if (preg_match('#^/clients/(\d+)$#', $path, $c)) return "/clients/$c[1]/edit";
     if (preg_match('#^/(receipts|clients)/(\d+)#', $path, $m)) return "/$m[1]/$m[2]";
     if ($path === '/sales') return '/clients/' . (int) post('client_id');
     if (preg_match('#^/sales/(\d+)/cancel$#', $path, $m)) {
         return '/clients/' . (int) (Receipts::sale((int) $m[1])['client_id'] ?? 0);
     }
     if (str_starts_with($path, '/units/')) return '/units';
+    if ($path === '/clients' && $_SERVER['REQUEST_METHOD'] === 'POST') return '/clients/new';
     return in_array($path, ['/clients', '/units'], true) ? $path : '/';
 }
 
@@ -284,4 +315,20 @@ function save_client(?int $id): int
         audit('client.updated', "client $id");
     }
     return $id;
+}
+
+/** Active sales that still have a balance, largest first. */
+function open_sales(string $search = ''): array
+{
+    $like = '%' . $search . '%';
+    return rows("SELECT s.id, s.client_id, s.agreed_price_cents, c.full_name, c.phone, u.code, u.description,
+                    COALESCE(SUM(p.amount_cents), 0) AS paid, MAX(p.paid_on) AS last_paid
+                 FROM sales s
+                 JOIN clients c ON c.id = s.client_id
+                 JOIN units u ON u.id = s.unit_id
+                 LEFT JOIN payments p ON p.sale_id = s.id AND p.voided_at IS NULL
+                 WHERE s.status = 'active' AND (c.full_name LIKE ? OR c.phone LIKE ? OR u.code LIKE ?)
+                 GROUP BY s.id
+                 HAVING paid < s.agreed_price_cents
+                 ORDER BY s.agreed_price_cents - paid DESC", [$like, $like, $like]);
 }

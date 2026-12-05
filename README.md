@@ -4,10 +4,11 @@ Installment payment receipts for Evans Ridge. Plain PHP 8.2+ and SQLite, built f
 
 ## Features
 - Single admin login
-- Clients, houses/units and sales at an agreed price
+- Clients, houses/units and sales at a purchase price
 - Payments with preview, sequential receipt numbers and balances
 - Receipt print, PDF and email; QR code verification
 - Void with reason (receipts are never edited or deleted)
+- Responsive layout (sidebar on desktop, bottom tabs on phones), receipt search and WhatsApp sharing
 - Client statement, daily and monthly totals, audit log
 - Optional list price per unit, payment progress bars and an outstanding balances page
 - Evans Ridge brand colours (override with `primary` and `accent` in `config.php`)

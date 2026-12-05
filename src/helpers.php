@@ -53,6 +53,61 @@ function percent_paid(int $paid, int $price): int
     return $price > 0 ? min(100, intdiv($paid * 100, $price)) : 0;
 }
 
+/** "2026-12-05" or a timestamp -> "5 Dec 2026" */
+function nice_date(?string $d): string
+{
+    return $d ? date('j M Y', strtotime($d)) : '';
+}
+
+/** What the admin typed before a form was rejected, so nothing has to be retyped. */
+function old(string $key, ?string $default = ''): string
+{
+    return (string) ($GLOBALS['old_input'][$key] ?? $default ?? '');
+}
+
+/** Asset URL that changes when the file does, so browsers never show a stale style. */
+function asset(string $file): string
+{
+    return "/assets/$file?v=" . filemtime(ROOT . "/public/assets/$file");
+}
+
+/** Kenyan numbers in any common form -> 2547XXXXXXXX, or '' if unusable. */
+function wa_number(string $phone): string
+{
+    $n = preg_replace('/\D/', '', $phone);
+    if (preg_match('/^0([17]\d{8})$/', $n, $m) || preg_match('/^([17]\d{8})$/', $n, $m)) return '254' . $m[1];
+    return strlen($n) >= 11 && strlen($n) <= 15 ? $n : '';
+}
+
+/** Small line icons drawn for this app. */
+function icon(string $name): string
+{
+    $paths = [
+        'home' => '<path d="M3 11l9-7 9 7"/><path d="M6 10v10h12V10"/>',
+        'pay' => '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
+        'receipt' => '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
+        'clients' => '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 15-5 16 0"/>',
+        'units' => '<path d="M4 21V9l8-6 8 6v12"/><path d="M10 21v-6h4v6"/>',
+        'balances' => '<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>',
+    ];
+    return '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' . $paths[$name] . '</svg>';
+}
+
+/** Progress bar in which each installment is its own segment. */
+function payment_bar(array $amounts, int $price): string
+{
+    $paid = array_sum($amounts);
+    $x = 0.0;
+    $rects = '';
+    foreach ($amounts as $a) {
+        $w = $price > 0 ? $a / $price * 1000 : 0;
+        $rects .= sprintf('<rect x="%.2f" width="%.2f" height="12"/>', $x, max($w - (count($amounts) > 1 ? 3 : 0), 2));
+        $x += $w;
+    }
+    return '<svg class="bar" viewBox="0 0 1000 12" preserveAspectRatio="none" role="img" aria-label="'
+        . percent_paid($paid, $price) . '% paid in ' . count($amounts) . ' installments">' . $rects . '</svg>';
+}
+
 /** Path to the logo file, or '' when there is none. */
 function logo_path(): string
 {
@@ -72,7 +127,7 @@ function brand(string $key, string $default): string
 /** Cents as a plain number for pre-filling an input. */
 function plain_amount(?int $cents): string
 {
-    return $cents ? str_replace(['KES ', ','], '', money($cents)) : '';
+    return $cents ? substr(money($cents), 4) : '';
 }
 
 function valid_date(string $d): string
@@ -157,6 +212,8 @@ function post(string $key, int $max = 200): string
 function view(string $name, array $data = []): void
 {
     extract($data);
+    $GLOBALS['old_input'] = $_SESSION['old'] ?? [];
+    unset($_SESSION['old']);
     ob_start();
     require ROOT . "/templates/$name.php";
     $content = ob_get_clean();

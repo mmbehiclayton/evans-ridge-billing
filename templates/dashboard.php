@@ -1,8 +1,24 @@
-<h1>Dashboard</h1>
-<div class="stats">
-  <div class="card"><small>Paid today</small><strong><?= e(money($today)) ?></strong></div>
-  <div class="card"><small>Paid this month</small><strong><?= e(money($month)) ?></strong></div>
+<div class="head">
+  <h1>Dashboard</h1>
+  <a class="button gold" href="/payments/new">Record payment</a>
 </div>
-<p>To record a payment, <a href="/clients">open the client</a> and choose their house.</p>
-<h2>Recent receipts</h2>
+<?php if (!$steps['payments']):
+  $todo = [['units', 'Add a house or unit', '/units'], ['clients', 'Add a client', '/clients/new'],
+           ['sales', 'Link the client to their house', '/clients'], ['payments', 'Record the first payment', '/payments/new']]; ?>
+<section class="panel">
+  <h2>Get started</h2>
+  <ol class="checklist">
+    <?php foreach ($todo as [$key, $label, $url]): ?>
+    <li class="<?= $steps[$key] ? 'done' : '' ?>"><a href="<?= $url ?>"><?= e($label) ?></a><?= $steps[$key] ? ' <span class="tag good">Done</span>' : '' ?></li>
+    <?php endforeach ?>
+  </ol>
+</section>
+<?php endif ?>
+<dl class="figures">
+  <div><dt>Received today</dt><dd><?= e(money($today)) ?></dd></div>
+  <div><dt>Received this month</dt><dd><?= e(money($month)) ?></dd></div>
+  <div><dt><a href="/balances">Still owed</a></dt><dd><?= e(money($outstanding)) ?></dd></div>
+  <div><dt><a href="/units">Houses available</a></dt><dd><?= (int) $free ?></dd></div>
+</dl>
+<div class="head sub"><h2>Recent receipts</h2><a href="/receipts">See all receipts</a></div>
 <?php $list = $recent; require __DIR__ . '/payments_table.php'; ?>

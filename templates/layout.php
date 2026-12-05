@@ -1,33 +1,47 @@
+<?php
+$signedIn = !empty($_SESSION['user']) && empty($public);
+$here = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
+$section = str_starts_with($here, '/sales') ? '/payments/new' : '/' . (explode('/', trim($here, '/'))[0] ?? '');
+if ($section === '/payments') $section = '/payments/new';
+$nav = ['/' => ['Dashboard', 'home'], '/payments/new' => ['Pay', 'pay'], '/receipts' => ['Receipts', 'receipt'],
+        '/clients' => ['Clients', 'clients'], '/units' => ['Units', 'units'], '/balances' => ['Balances', 'balances']];
+$brand = logo_path() === ROOT . '/public/assets/logo.png'
+    ? '<img src="/assets/logo.png" alt="' . e(config()['company']['name']) . '">'
+    : '<span>Evans <b>Ridge</b></span><small>Real Estate</small>';
+?>
 <!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="<?= e(brand('primary', '#061539')) ?>">
   <title><?= e($title ?? 'Receipts') ?> | <?= e(config()['company']['name']) ?></title>
-  <link rel="stylesheet" href="/assets/app.css">
-  <link rel="stylesheet" href="/assets/receipt.css">
+  <link rel="stylesheet" href="<?= asset('app.css') ?>">
+  <link rel="stylesheet" href="<?= asset('receipt.css') ?>">
   <style>:root { --brand: <?= e(brand('primary', '#061539')) ?>; --accent: <?= e(brand('accent', '#cf9724')) ?>; }</style>
+  <script src="<?= asset('app.js') ?>" defer></script>
 </head>
-<body>
-<header>
-  <?php if (logo_path() === ROOT . '/public/assets/logo.png'): ?>
-  <img class="brand-logo" src="/assets/logo.png" alt="<?= e(config()['company']['name']) ?>">
-  <?php else: ?>
-  <strong><?= e(config()['company']['name']) ?></strong>
-  <?php endif ?>
-  <?php if (!empty($_SESSION['user'])): ?>
-  <nav>
-    <a href="/">Dashboard</a>
-    <a href="/clients">Clients</a>
-    <a href="/units">Units</a>
-    <a href="/balances">Balances</a>
-    <form method="post" action="/logout"><?= csrf_field() ?><button class="link">Sign out</button></form>
+<body class="<?= $signedIn ? 'app' : 'bare' ?>">
+<a class="skip" href="#main">Skip to content</a>
+<header class="side">
+  <?php if ($signedIn): ?><a class="brand" href="/"><?= $brand ?></a><?php else: ?><span class="brand"><?= $brand ?></span><?php endif ?>
+  <?php if ($signedIn): ?>
+  <nav aria-label="Main">
+    <?php foreach ($nav as $url => [$label, $ic]): ?>
+    <a href="<?= $url ?>" <?= $section === $url ? 'aria-current="page"' : '' ?>><?= icon($ic) ?><span><?= $url === '/payments/new' ? 'Record payment' : $label ?></span></a>
+    <?php endforeach ?>
   </nav>
+  <form method="post" action="/logout" class="signout"><?= csrf_field() ?><button class="link">Sign out</button></form>
   <?php endif ?>
 </header>
-<main>
-  <?php if (!empty($_SESSION['flash'])): [$msg, $type] = $_SESSION['flash']; unset($_SESSION['flash']); ?>
-    <p class="notice <?= e($type) ?>"><?= e($msg) ?></p>
+<main id="main">
+  <?php if (!empty($crumbs)): ?>
+  <nav class="crumbs noprint" aria-label="Breadcrumb">
+    <?php foreach ($crumbs as [$label, $url]): ?><a href="<?= e($url) ?>"><?= e($label) ?></a><?php endforeach ?>
+  </nav>
+  <?php endif ?>
+  <?php if (!empty($_SESSION['flash']) && empty($public)): [$msg, $type] = $_SESSION['flash']; unset($_SESSION['flash']); ?>
+    <p class="notice <?= e($type) ?>" role="<?= $type === 'error' ? 'alert' : 'status' ?>"><?= e($msg) ?></p>
   <?php endif ?>
   <?= $content ?>
 </main>

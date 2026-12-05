@@ -1,14 +1,19 @@
-<div class="scroll"><table>
-  <tr><th>Receipt</th><th>Paid on</th><th>Client</th><th>Method</th><th class="num">Amount</th><th>Status</th></tr>
+<?php if (!$list): ?>
+<p class="empty"><?= e($empty ?? 'No payments yet.') ?></p>
+<?php else: ?>
+<table class="stack">
+  <thead><tr><th>Receipt</th><th>Paid on</th><?php if (empty($hideClient)): ?><th>Client</th><?php endif ?><th>Method</th><th class="num">Amount</th><th>Status</th></tr></thead>
+  <tbody>
   <?php foreach ($list as $p): ?>
   <tr class="<?= $p['voided_at'] ? 'void' : '' ?>">
-    <td><a href="/receipts/<?= (int) $p['id'] ?>"><?= e($p['receipt_no']) ?></a></td>
-    <td class="num"><?= e($p['paid_on']) ?></td>
-    <td><?= e($p['client_name']) ?></td>
-    <td><?= e(METHODS[$p['method']]) ?> <?= e($p['reference']) ?></td>
-    <td class="num"><?= e(money((int) $p['amount_cents'])) ?></td>
-    <td><?= $p['voided_at'] ? 'Void' : 'Valid' ?></td>
+    <td class="lead"><a href="/receipts/<?= (int) $p['id'] ?>"><?= e($p['receipt_no']) ?></a></td>
+    <td data-label="Paid on" class="nowrap"><?= e(nice_date($p['paid_on'])) ?></td>
+    <?php if (empty($hideClient)): ?><td data-label="Client"><?= e($p['client_name']) ?></td><?php endif ?>
+    <td data-label="Method"><?= e(METHODS[$p['method']]) ?> <?= e($p['reference']) ?></td>
+    <td data-label="Amount" class="num strike"><?= e(money((int) $p['amount_cents'])) ?></td>
+    <td data-label="Status"><span class="tag <?= $p['voided_at'] ? 'bad' : 'good' ?>"><?= $p['voided_at'] ? 'Void' : 'Valid' ?></span></td>
   </tr>
   <?php endforeach ?>
-  <?php if (!$list): ?><tr><td colspan="6">No payments yet.</td></tr><?php endif ?>
-</table></div>
+  </tbody>
+</table>
+<?php endif ?>
