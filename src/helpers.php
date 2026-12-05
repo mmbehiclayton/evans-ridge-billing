@@ -53,6 +53,41 @@ function percent_paid(int $paid, int $price): int
     return $price > 0 ? min(100, intdiv($paid * 100, $price)) : 0;
 }
 
+/** Changes whenever the password does, so older sessions stop working. */
+function password_stamp(string $hash): string
+{
+    return hash('sha256', $hash);
+}
+
+/** Re-check the signed-in admin's password before a sensitive action, with the login rate limit. */
+function confirm_password(string $password): array
+{
+    $ip = $_SERVER['REMOTE_ADDR'] ?? '';
+    q('DELETE FROM login_attempts WHERE at < ?', [time() - 900]);
+    if ((int) q('SELECT COUNT(*) FROM login_attempts WHERE ip = ?', [$ip])->fetchColumn() >= 5) {
+        throw new UserError('Too many wrong passwords. Try again in 15 minutes.');
+    }
+    $user = row('SELECT * FROM users WHERE id = ?', [$_SESSION['user']['id']]);
+    if (!$user || !password_verify($password, $user['password_hash'])) {
+        q('INSERT INTO login_attempts (ip, at) VALUES (?,?)', [$ip, time()]);
+        throw new UserError('Your current password is not correct.');
+    }
+    return $user;
+}
+
+/** A consistent copy of the live database, safe to take while the app is in use. */
+function backup_database(string $target): void
+{
+    $source = new SQLite3(config()['db_path'], SQLITE3_OPEN_READONLY);
+    $copy = new SQLite3($target);
+    $ok = $source->backup($copy);
+    $copy->close();
+    $source->close();
+    if (!$ok) {
+        throw new RuntimeException('Backup failed');
+    }
+}
+
 /** "2026-12-05" or a timestamp -> "5 Dec 2026" */
 function nice_date(?string $d): string
 {

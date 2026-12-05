@@ -3,7 +3,7 @@
 Installment payment receipts for Evans Ridge. Plain PHP 8.2+ and SQLite, built for cPanel.
 
 ## Features
-- Single admin login
+- Single admin login, password change and backup download
 - Clients, houses/units and sales at a purchase price
 - Payments with preview, sequential receipt numbers and balances
 - Receipt print, PDF and email; QR code verification

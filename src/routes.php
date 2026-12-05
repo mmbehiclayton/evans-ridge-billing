@@ -48,7 +48,8 @@ if ($path === '/login') {
             if ($user && password_verify((string) ($_POST['password'] ?? ''), $user['password_hash'])) {
                 session_regenerate_id(true);
                 unset($_SESSION['csrf']);
-                $_SESSION['user'] = ['id' => $user['id'], 'name' => $user['name'], 'email' => $user['email']];
+                $_SESSION['user'] = ['id' => $user['id'], 'name' => $user['name'], 'email' => $user['email'],
+                    'stamp' => password_stamp($user['password_hash'])];
                 q('DELETE FROM login_attempts WHERE ip = ?', [$ip]);
                 audit('login');
                 redirect('/');
@@ -63,11 +64,58 @@ if ($path === '/login') {
 
 if (empty($_SESSION['user'])) redirect('/login');
 
+// A password changed elsewhere (or reset with setup.php) signs this session out
+$current = row('SELECT password_hash FROM users WHERE id = ?', [$_SESSION['user']['id']]);
+if (!$current || !hash_equals(password_stamp($current['password_hash']), $_SESSION['user']['stamp'] ?? '')) {
+    $_SESSION = [];
+    session_regenerate_id(true);
+    redirect('/login');
+}
+
 try {
     if ($path === '/logout' && $method === 'POST') {
         $_SESSION = [];
         session_destroy();
         redirect('/login');
+    }
+
+    if ($path === '/account') {
+        view('account', ['title' => 'Account']);
+        exit;
+    }
+
+    if ($path === '/account/password' && $method === 'POST') {
+        // Passwords are read raw: trimming would change what the admin chose
+        $user = confirm_password((string) ($_POST['current_password'] ?? ''));
+        $new = (string) ($_POST['new_password'] ?? '');
+        if (strlen($new) < 10) throw new UserError('The new password needs at least 10 characters.');
+        if (strlen($new) > 72) throw new UserError('Use a password of 72 characters or fewer.');
+        if ($new !== (string) ($_POST['confirm_password'] ?? '')) throw new UserError('The two new passwords do not match.');
+        if (password_verify($new, $user['password_hash'])) throw new UserError('Choose a password different from the current one.');
+        $hash = password_hash($new, PASSWORD_DEFAULT);
+        q('UPDATE users SET password_hash = ? WHERE id = ?', [$hash, $user['id']]);
+        session_regenerate_id(true);
+        $_SESSION['user']['stamp'] = password_stamp($hash);
+        audit('password.changed');
+        flash('Password changed. Any other signed-in device has been signed out.');
+        redirect('/account');
+    }
+
+    // POST with the password: the file holds every client's details
+    if ($path === '/account/backup' && $method === 'POST') {
+        confirm_password((string) ($_POST['current_password'] ?? ''));
+        $file = tempnam(dirname(config()['db_path']), 'dl');
+        try {
+            backup_database($file);
+            audit('backup.downloaded');
+            header('Content-Type: application/vnd.sqlite3');
+            header('Content-Disposition: attachment; filename="evans-ridge-backup-' . date('Y-m-d-Hi') . '.sqlite"');
+            header('Content-Length: ' . filesize($file));
+            readfile($file);
+        } finally {
+            @unlink($file);
+        }
+        exit;
     }
 
     $search = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
@@ -275,7 +323,7 @@ try {
     not_found();
 } catch (UserError $ex) {
     flash($ex->getMessage(), 'error');
-    if ($method === 'POST') $_SESSION['old'] = array_filter(array_diff_key($_POST, ['_csrf' => 1]), 'is_string');
+    if ($method === 'POST') $_SESSION['old'] = array_filter(array_diff_key($_POST, array_flip(['_csrf', 'password', 'current_password', 'new_password', 'confirm_password'])), 'is_string');
     if ($method !== 'POST') redirect('/');
     redirect(local_back($path));
 } catch (Throwable $ex) {
@@ -294,6 +342,7 @@ function local_back(string $path): string
         return '/clients/' . (int) (Receipts::sale((int) $m[1])['client_id'] ?? 0);
     }
     if (str_starts_with($path, '/units/')) return '/units';
+    if (str_starts_with($path, '/account')) return '/account';
     if ($path === '/clients' && $_SERVER['REQUEST_METHOD'] === 'POST') return '/clients/new';
     return in_array($path, ['/clients', '/units'], true) ? $path : '/';
 }

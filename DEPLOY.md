@@ -25,8 +25,9 @@ Without Terminal: run it on your computer with a local `config.php`, then upload
 `storage/app.sqlite` once, before any real data exists. Never overwrite the live
 database afterwards.
 
-Delete `bin/setup.php` from the server when done. Upload it again only to reset
-the password.
+`bin/setup.php` can stay on the server: it only runs from the command line and is
+outside the web folder. Change the password in the app under **Account**. If it
+is forgotten, run `setup.php` again to reset it.
 
 ## 6. HTTPS
 Run AutoSSL under SSL/TLS Status. `public/.htaccess` redirects HTTP to HTTPS.
@@ -36,8 +37,17 @@ Cron Jobs, daily (check the PHP path with your host):
 
     15 2 * * * /usr/local/bin/php /home/<user>/receipts-app/bin/backup.php
 
-Backups land in `storage/backups` (newest 30). Download a copy off the server
-regularly: a backup on the same disk does not survive losing the account.
+Backups land in `storage/backups` (newest 30). They share the hosting account, so
+also use **Account > Download a backup** at least weekly and keep the file
+somewhere private.
+
+To restore: take the app offline, replace `storage/app.sqlite` with the backup,
+delete `app.sqlite-wal` and `app.sqlite-shm` if present, then bring it back.
+Receipts issued after that backup will be missing.
+
+## 8. Email
+In cPanel **Email Deliverability**, check that SPF and DKIM are valid for the
+domain, then email a test receipt to an outside address and check spam.
 
 ## Updating
 Pull or upload the new code. Do not touch `config.php` or `storage/`.

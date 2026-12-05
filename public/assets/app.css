@@ -1,6 +1,7 @@
 /* Colours from evans-ridge.com: navy, gold and cream. --brand and --accent are set by the layout. */
 :root { --brand: #061539; --accent: #cf9724; --paper: #f7f4eb; --surface: #fff; --ink: #14182b; --muted: #5b6072; --line: #e3ddcc; --good: #17663f; --bad: #a5231b; }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body { margin: 0; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--paper); color: var(--ink); font-variant-numeric: tabular-nums; }
 h1, h2, h3 { color: var(--brand); line-height: 1.2; margin: 0 0 .5rem; }
 h1 { font-size: 1.75rem; letter-spacing: -.01em; }
@@ -28,7 +29,10 @@ small { display: block; color: var(--muted); font-size: .82rem; font-weight: 400
 .side nav a:hover { background: #ffffff14; color: #fff; }
 .side nav a[aria-current] { background: #ffffff1c; color: #fff; box-shadow: inset 3px 0 0 var(--accent); }
 .side nav a[aria-current] .icon { color: var(--accent); }
-.signout { margin-top: auto; padding: 0 12px; }
+.signout { margin-top: auto; padding: 0 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.signout > a { display: inline-flex; align-items: center; min-height: 32px; color: #d9dcea; }
+.signout > a[aria-current] { color: var(--accent); }
+.side .signout button.link { font-weight: 400; }
 .side button.link { color: #d9dcea; }
 .app main { margin-left: 232px; padding: 32px clamp(16px, 4vw, 48px) 64px; }
 .app main > * { max-width: 1040px; }
@@ -149,7 +153,7 @@ tr.void .strike { text-decoration: line-through; }
   .app .side nav { position: fixed; z-index: 10; left: 0; right: 0; bottom: 0; flex-direction: row; gap: 0; background: var(--brand); border-top: 3px solid var(--accent); padding: 4px 2px calc(4px + env(safe-area-inset-bottom)); }
   .app .side nav a { flex: 1 1 0; min-width: 0; flex-direction: column; justify-content: center; gap: 2px; min-height: 52px; padding: 0; font-size: .68rem; text-align: center; line-height: 1.15; }
   .app .side nav a[aria-current] { box-shadow: none; }
-  .signout { margin: 0; padding: 0; }
+  .signout { margin: 0; padding: 0; flex-direction: row; align-items: center; gap: 18px; }
   .app main { margin-left: 0; padding: 20px 16px 96px; }
   .split { grid-template-columns: minmax(0, 1fr); }
   .split aside, .split .paper { grid-column: 1; grid-row: auto; }

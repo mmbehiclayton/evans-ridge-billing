@@ -31,7 +31,10 @@ $brand = logo_path() === ROOT . '/public/assets/logo.png'
     <a href="<?= $url ?>" <?= $section === $url ? 'aria-current="page"' : '' ?>><?= icon($ic) ?><span><?= $url === '/payments/new' ? 'Record payment' : $label ?></span></a>
     <?php endforeach ?>
   </nav>
-  <form method="post" action="/logout" class="signout"><?= csrf_field() ?><button class="link">Sign out</button></form>
+  <div class="signout">
+    <a href="/account" <?= $section === '/account' ? 'aria-current="page"' : '' ?>>Account</a>
+    <form method="post" action="/logout"><?= csrf_field() ?><button class="link">Sign out</button></form>
+  </div>
   <?php endif ?>
 </header>
 <main id="main">
