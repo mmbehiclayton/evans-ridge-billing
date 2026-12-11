@@ -2,7 +2,7 @@
 .receipt { position: relative; background: #fff; max-width: 560px; margin: 0 auto; padding: 14px; font-size: 12px; line-height: 1.45; color: #14182b; }
 .receipt .band { padding: 14px; color: #fff; text-align: center; }
 .receipt .band h2 { margin: 0 0 4px; font-size: 18px; color: #fff; }
-.receipt .logo { max-height: 56px; margin-bottom: 4px; }
+.receipt .logo { max-height: 56px; margin-bottom: 4px; filter: brightness(0) invert(1); }
 .receipt .contact { font-size: 10px; color: #d9dcea; }
 .receipt table { width: 100%; border-collapse: collapse; }
 .receipt td, .receipt th { vertical-align: top; text-align: left; }

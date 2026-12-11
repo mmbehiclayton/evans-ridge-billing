@@ -5,7 +5,13 @@ $open = !$active || isset($_GET['sell']) || old('unit_id') !== '';
 $totalPrice = array_sum(array_map(fn($s) => (int) $s['agreed_price_cents'], $active));
 $totalPaid  = array_sum(array_map(fn($s) => (int) $s['paid'],               $active));
 $totalBal   = $totalPrice - $totalPaid;
+$lp = logo_path(); $cfg = config()['company'];
 ?>
+<div class="print-header" style="display:none">
+  <?php if ($lp !== ''): ?><img src="/assets/<?= e(basename($lp)) ?>" alt="<?= e($cfg['name']) ?>">
+  <?php else: ?><strong><?= e($cfg['name']) ?></strong><?php endif ?>
+  <div class="print-company"><?= e($cfg['address']) ?><br>Printed <?= date('j M Y') ?></div>
+</div>
 <div class="head">
   <div>
     <h1><?= e($client['full_name']) ?></h1>

@@ -11,8 +11,35 @@ function verify_url(array $payment): string
     return rtrim(config()['base_url'], '/') . '/verify/' . $payment['verify_token'];
 }
 
+/** White version of the logo for embedding in Dompdf PDFs (CSS filter not supported). */
+function white_logo_base64(string $file): string
+{
+    $raw = file_get_contents($file);
+    $img = @imagecreatefromstring($raw);
+    if (!$img) {
+        return 'data:' . mime_content_type($file) . ';base64,' . base64_encode($raw);
+    }
+    imagesavealpha($img, true);
+    // Convert each non-transparent pixel to white
+    $w = imagesx($img); $h = imagesy($img);
+    for ($x = 0; $x < $w; $x++) {
+        for ($y = 0; $y < $h; $y++) {
+            $c = imagecolorat($img, $x, $y);
+            $a = ($c >> 24) & 0x7F;
+            if ($a < 100) { // not fully transparent
+                imagesetpixel($img, $x, $y, imagecolorallocatealpha($img, 255, 255, 255, $a));
+            }
+        }
+    }
+    ob_start();
+    imagepng($img);
+    $png = ob_get_clean();
+    imagedestroy($img);
+    return 'data:image/png;base64,' . base64_encode($png);
+}
+
 /** The receipt body, shared by the on-screen page and the PDF. */
-function receipt_html(array $p): string
+function receipt_html(array $p, bool $pdfMode = false): string
 {
     $company = config()['company'];
     $qr = (new QRCode(new QROptions(['outputInterface' => QRGdImagePNG::class, 'scale' => 4, 'outputBase64' => true])))
@@ -20,7 +47,11 @@ function receipt_html(array $p): string
     $logo = '';
     $file = logo_path();
     if ($file !== '') {
-        $logo = 'data:' . mime_content_type($file) . ';base64,' . base64_encode(file_get_contents($file));
+        if ($pdfMode) {
+            $logo = white_logo_base64($file);
+        } else {
+            $logo = 'data:' . mime_content_type($file) . ';base64,' . base64_encode(file_get_contents($file));
+        }
     }
     ob_start();
     require ROOT . '/templates/receipt_body.php';
@@ -35,7 +66,7 @@ function receipt_pdf(array $p): string
     $options->set('tempDir', ROOT . '/storage');
     $pdf = new Dompdf($options);
     $css = file_get_contents(ROOT . '/public/assets/receipt.css');
-    $pdf->loadHtml('<!doctype html><meta charset="utf-8"><style>@page{margin:28px}' . $css . '</style>' . receipt_html($p));
+    $pdf->loadHtml('<!doctype html><meta charset="utf-8"><style>@page{margin:28px}' . $css . '</style>' . receipt_html($p, true));
     $pdf->setPaper('A5', 'portrait');
     $pdf->render();
     return $pdf->output();
