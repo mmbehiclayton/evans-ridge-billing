@@ -85,6 +85,7 @@ CREATE TABLE IF NOT EXISTS receipt_counter (
 CREATE TABLE IF NOT EXISTS audit_log (
   id INTEGER PRIMARY KEY,
   actor TEXT,
+  ip TEXT,
   action TEXT NOT NULL,
   details TEXT,
   at TEXT NOT NULL

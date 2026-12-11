@@ -52,4 +52,8 @@ function migrate(PDO $pdo): void
     if ($columns && !in_array('tag', $columns, true)) {
         $pdo->exec("ALTER TABLE units ADD COLUMN tag TEXT CHECK (tag IN ('not_available','show','club'))");
     }
+    $auditCols = $pdo->query('PRAGMA table_info(audit_log)')->fetchAll(PDO::FETCH_COLUMN, 1);
+    if ($auditCols && !in_array('ip', $auditCols, true)) {
+        $pdo->exec('ALTER TABLE audit_log ADD COLUMN ip TEXT');
+    }
 }

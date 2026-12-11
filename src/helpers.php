@@ -216,8 +216,9 @@ function amount_in_words(int $cents): string
 
 function audit(string $action, string $details = ''): void
 {
-    q('INSERT INTO audit_log (actor, action, details, at) VALUES (?,?,?,?)',
-        [$_SESSION['user']['email'] ?? null, $action, $details, date('Y-m-d H:i:s')]);
+    $ip = $_SERVER['REMOTE_ADDR'] ?? null;
+    q('INSERT INTO audit_log (actor, ip, action, details, at) VALUES (?,?,?,?,?)',
+        [$_SESSION['user']['email'] ?? null, $ip, $action, $details, date('Y-m-d H:i:s')]);
 }
 
 function csrf_token(): string

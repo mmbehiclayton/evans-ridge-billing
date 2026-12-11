@@ -8,6 +8,10 @@ header('Referrer-Policy: no-referrer');
 header('X-Robots-Tag: noindex, nofollow');
 header("Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'");
 header('Cache-Control: no-store');
+header('Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()');
+if (config()['force_https']) {
+    header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
+}
 
 $method = $_SERVER['REQUEST_METHOD'];
 
@@ -123,7 +127,11 @@ try {
 
     if ($path === '/') {
         $sum = fn(string $from) => (int) q('SELECT COALESCE(SUM(amount_cents),0) FROM payments WHERE voided_at IS NULL AND paid_on >= ?', [$from])->fetchColumn();
-        $count = fn(string $table) => (int) q("SELECT COUNT(*) FROM $table")->fetchColumn();
+        $allowed = ['units', 'clients', 'sales', 'payments'];
+        $count = function(string $table) use ($allowed): int {
+            if (!in_array($table, $allowed, true)) return 0;
+            return (int) db()->query("SELECT COUNT(*) FROM $table")->fetchColumn();
+        };
         view('dashboard', [
             'title' => 'Dashboard',
             'today' => $sum(date('Y-m-d')),
@@ -413,6 +421,7 @@ try {
                 Receipts::void((int) $p['id'], post('reason'));
                 flash('Receipt voided.');
             } else {
+                if ($p['voided_at']) throw new UserError('An eTIMS number cannot be added to a voided receipt.');
                 q('UPDATE payments SET etims_no = ? WHERE id = ?', [post('etims_no', 60) ?: null, $p['id']]);
                 audit('receipt.etims', $p['receipt_no']);
                 flash('eTIMS number saved.');
