@@ -217,7 +217,7 @@ try {
         $sales = rows('SELECT s.*, u.code, u.description FROM sales s JOIN units u ON u.id = s.unit_id WHERE client_id = ? ORDER BY s.id', [$id]);
         foreach ($sales as &$s) {
             $s['paid'] = Receipts::paid((int) $s['id']);
-            $s['payments'] = rows('SELECT * FROM payments WHERE sale_id = ? ORDER BY id', [$s['id']]);
+            $s['payments'] = rows('SELECT * FROM payments WHERE sale_id = ? ORDER BY paid_on, id', [$s['id']]);
         }
         unset($s);
         view('client', ['title' => $client['full_name'], 'client' => $client, 'sales' => $sales,
