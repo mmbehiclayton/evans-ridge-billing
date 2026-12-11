@@ -186,19 +186,11 @@ $legendX = (int) (($svgW - $legendW) / 2);
 function occDownload() {
   var svg = document.getElementById('occ-map');
   var vb  = svg.viewBox.baseVal;
-
-  // Clone the SVG so we can mutate it without touching the live page.
   var clone = svg.cloneNode(true);
   var ns = 'http://www.w3.org/2000/svg';
 
-  // Replace the logo <image> + its white backing <rect> with pure-SVG text
-  // so the canvas never gets tainted by an embedded bitmap.
+  // 1. Replace <image> logo with SVG text so canvas is never tainted by a bitmap.
   clone.querySelectorAll('image').forEach(function(imgEl) {
-    // Also remove the preceding sibling <rect> that was the white card
-    var prev = imgEl.previousElementSibling;
-    if (prev && prev.tagName === 'rect' && prev.getAttribute('fill') === 'white') {
-      prev.parentNode.removeChild(prev);
-    }
     var g  = document.createElementNS(ns, 'g');
     var t1 = document.createElementNS(ns, 'text');
     t1.setAttribute('x', '20'); t1.setAttribute('y', '50');
@@ -218,41 +210,65 @@ function occDownload() {
     imgEl.parentNode.replaceChild(g, imgEl);
   });
 
-  // Strip <a> wrappers (href links are meaningless in a PNG).
-  clone.querySelectorAll('a').forEach(function(a) {
-    var parent = a.parentNode;
-    while (a.firstChild) parent.insertBefore(a.firstChild, a);
-    parent.removeChild(a);
+  // 2. Expand <use> elements — Firefox does not resolve symbol refs in
+  //    serialized SVG loaded via <img>, so we inline the shapes directly.
+  clone.querySelectorAll('use').forEach(function(use) {
+    var href = use.getAttribute('href') || use.getAttribute('xlink:href') || '';
+    var sym  = href.startsWith('#') ? clone.querySelector(href) : null;
+    if (!sym) return;
+    var x = parseFloat(use.getAttribute('x') || '0');
+    var y = parseFloat(use.getAttribute('y') || '0');
+    var w = parseFloat(use.getAttribute('width') || '50');
+    var h = parseFloat(use.getAttribute('height') || '45');
+    var g = document.createElementNS(ns, 'g');
+    // Symbol viewBox is 0 0 60 54
+    g.setAttribute('transform', 'translate(' + x + ',' + y + ') scale(' + (w/60) + ',' + (h/54) + ')');
+    Array.from(sym.childNodes).forEach(function(c) { g.appendChild(c.cloneNode(true)); });
+    use.parentNode.replaceChild(g, use);
   });
 
-  // Encode as a data URL — avoids blob URL cross-origin restrictions.
-  var xml     = new XMLSerializer().serializeToString(clone);
-  var dataUrl = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(xml);
+  // 3. Strip <a> wrappers — links are meaningless in a PNG.
+  clone.querySelectorAll('a').forEach(function(a) {
+    while (a.firstChild) a.parentNode.insertBefore(a.firstChild, a);
+    a.parentNode.removeChild(a);
+  });
 
-  var img2 = new Image();
-  img2.onload = function() {
+  // 4. Serialise to Blob URL (no length limit unlike data URIs).
+  var xml  = new XMLSerializer().serializeToString(clone);
+  var blob = new Blob([xml], {type: 'image/svg+xml;charset=utf-8'});
+  var burl = URL.createObjectURL(blob);
+
+  var img = new Image();
+  img.onload = function() {
     var sc = 2;
     var c  = document.createElement('canvas');
     c.width  = vb.width  * sc;
     c.height = vb.height * sc;
     var ctx = c.getContext('2d');
     ctx.scale(sc, sc);
-    ctx.fillStyle = '#dbe8f0';
-    ctx.fillRect(0, 0, vb.width, vb.height);
-    ctx.drawImage(img2, 0, 0);
+    ctx.drawImage(img, 0, 0);
+    URL.revokeObjectURL(burl);
     try {
       var a = document.createElement('a');
       a.download = 'evans-ridge-occupancy.png';
       a.href = c.toDataURL('image/png');
       document.body.appendChild(a); a.click(); document.body.removeChild(a);
     } catch(e) {
-      alert('PNG export is not supported in this browser. Use the Print button instead.');
+      // Canvas tainted — fall back to SVG download
+      var sb = new Blob([xml], {type: 'image/svg+xml;charset=utf-8'});
+      var su = URL.createObjectURL(sb);
+      var a2 = document.createElement('a');
+      a2.download = 'evans-ridge-occupancy.svg';
+      a2.href = su;
+      document.body.appendChild(a2); a2.click(); document.body.removeChild(a2);
+      URL.revokeObjectURL(su);
     }
   };
-  img2.onerror = function() {
-    alert('Could not render the map. Use the Print button to save as PDF instead.');
+  img.onerror = function() {
+    URL.revokeObjectURL(burl);
+    alert('Could not generate PNG. Use the Print button to save as PDF.');
   };
-  img2.src = dataUrl;
+  img.src = burl;
 }
 </script>
 <?php endif ?>
